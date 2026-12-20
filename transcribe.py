@@ -24,7 +24,7 @@ import sys
 import tempfile
 import time
 import unicodedata
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import metadata as importlib_metadata
 from pathlib import Path
@@ -71,6 +71,11 @@ DEFAULT_ALIGNER_MODEL = "mlx-community/Qwen3-ForcedAligner-0.6B-8bit"
 DEFAULT_CHUNK_SECONDS = 240.0
 DEFAULT_OVERLAP_SECONDS = 1.5
 MAX_ALIGNMENT_SECONDS = 270.0
+MIN_DISK_SPACE_MB = 100
+MIN_DISPLAY_UNIT_COUNT = 3
+MIN_CUE_DURATION = 0.5
+MAX_CUE_UNIT_COUNT = 20
+MAX_CUE_SECONDS = 6.0
 
 # Add project-specific terms here.  The current MLX-Audio API accepts this
 # list as hotwords; older compatible APIs can receive the generated context.
@@ -203,16 +208,24 @@ CONFIG_PATH = APP_DATA_DIR / "config.json"
 
 
 def load_config() -> dict[str, Any]:
+    if not CONFIG_PATH.exists():
+        return {}
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"設定檔格式錯誤（JSON 無效）：{CONFIG_PATH}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"無法讀取設定檔：{CONFIG_PATH}") from exc
 
 
 def save_config(data: dict[str, Any]) -> None:
-    CONFIG_PATH.write_text(
-        json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    try:
+        CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CONFIG_PATH.write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+    except OSError as exc:
+        raise RuntimeError(f"無法寫入設定檔：{CONFIG_PATH}") from exc
 
 
 def get_model_dir() -> Path:
@@ -220,10 +233,16 @@ def get_model_dir() -> Path:
 
     env_value = os.environ.get("HF_HOME")
     if env_value:
-        return Path(env_value).expanduser().resolve()
+        path = Path(env_value).expanduser().resolve()
+        if path.is_dir() or not path.exists():
+            return path
+        raise ValueError(f"HF_HOME 不是目錄：{path}")
     configured = load_config().get("model_dir")
     if configured:
-        return Path(configured).expanduser().resolve()
+        path = Path(configured).expanduser().resolve()
+        if path.is_dir() or not path.exists():
+            return path
+        raise ValueError(f"設定的 model_dir 不是目錄：{path}")
     return DEFAULT_HF_HOME
 
 
@@ -258,6 +277,7 @@ def set_model_dir(
     config["model_dir"] = str(new_dir)
     save_config(config)
 
+    # 設定環境變數，但只在此行程內有效；子行程應獨立設定
     os.environ["HF_HOME"] = str(new_dir)
     os.environ["HF_HUB_CACHE"] = str(new_dir / "hub")
     Path(os.environ["HF_HUB_CACHE"]).mkdir(parents=True, exist_ok=True)
@@ -819,6 +839,7 @@ def install_python_packages(
         report("Python 套件安裝完成。", 1.0)
         return
 
+    # 使用列表而非字符串格式避免 shell 解析問題
     command = [sys.executable, "-m", "pip", "install", "--upgrade", *targets]
     process = subprocess.Popen(
         command,
@@ -827,11 +848,15 @@ def install_python_packages(
         text=True,
         bufsize=1,
     )
-    assert process.stdout is not None
-    for line in process.stdout:
-        line = line.rstrip()
-        if line:
-            report(line, None)
+    if process.stdout is None:
+        raise RuntimeError("pip process stdout is None")
+    try:
+        for line in process.stdout:
+            line = line.rstrip()
+            if line:
+                report(line, None)
+    finally:
+        process.stdout.close()
     process.wait()
     if process.returncode != 0:
         raise RuntimeError(f"pip install 失敗（exit code {process.returncode}）：{', '.join(targets)}")
@@ -864,11 +889,15 @@ def install_binary(binary_name: str, brew_package: str, progress: Any = None) ->
         text=True,
         bufsize=1,
     )
-    assert process.stdout is not None
-    for line in process.stdout:
-        line = line.rstrip()
-        if line:
-            report(line, None)
+    if process.stdout is None:
+        raise RuntimeError("brew process stdout is None")
+    try:
+        for line in process.stdout:
+            line = line.rstrip()
+            if line:
+                report(line, None)
+    finally:
+        process.stdout.close()
     process.wait()
     if process.returncode != 0:
         raise RuntimeError(f"brew install {brew_package} 失敗（exit code {process.returncode}）")
@@ -1298,8 +1327,8 @@ def build_subtitle_cues(
     for token in ordered:
         token_count = max(1, _display_unit_count(token.text))
         too_long = current and (
-            current_count + token_count > 20
-            or token.start - current[0].start >= 6.0
+            current_count + token_count > MAX_CUE_UNIT_COUNT
+            or token.start - current[0].start >= MAX_CUE_SECONDS
         )
         if too_long:
             raw_cues.append(_make_cue(current))
@@ -1309,7 +1338,7 @@ def build_subtitle_cues(
         current_count += token_count
         if (
             (_is_sentence_boundary(token.text) or _is_punctuation(token.text))
-            and current_count >= 3
+            and current_count >= MIN_DISPLAY_UNIT_COUNT
         ):
             raw_cues.append(_make_cue(current))
             current = []
@@ -1334,11 +1363,11 @@ def build_subtitle_cues(
     for cue in cues:
         start = max(0.0, min(float(duration), cue.start))
         end = max(start, min(float(duration), cue.end))
-        if end - start < 0.5 and normalized:
+        if end - start < MIN_CUE_DURATION and normalized:
             normalized[-1] = _merge_cues(normalized[-1], SubtitleCue(start, end, cue.text))
             continue
-        if end - start < 0.5:
-            end = min(float(duration), start + 0.5)
+        if end - start < MIN_CUE_DURATION:
+            end = min(float(duration), start + MIN_CUE_DURATION)
         normalized.append(SubtitleCue(start, end, cue.text))
 
     # Clip a very small accidental overlap caused by rounded model timestamps.
@@ -1561,8 +1590,10 @@ def release_model(model: Any) -> None:
     if callable(close):
         try:
             close()
-        except Exception:
-            pass
+        except Exception as exc:
+            # 記錄但不拋出；模型卸載失敗不應阻擋後續 cleanup
+            import warnings as _warnings
+            _warnings.warn(f"模型卸載失敗：{type(exc).__name__}: {exc}", RuntimeWarning)
     del model
     gc.collect()
     clear_mlx_cache()
@@ -1838,9 +1869,13 @@ def _deduplicate_transcript(chunks: Sequence[ASRChunk]) -> str:
 
 
 def _expand_fallback_tokens(tokens: Sequence[TokenTimestamp]) -> list[TokenTimestamp]:
+    _MAX_EXPAND_UNITS = 20
+    _GROUP_THRESHOLD = 18
+    _SENTENCE_END_CHARS = "。！？!?；;，,、"
+
     expanded: list[TokenTimestamp] = []
     for token in tokens:
-        if token.fallback != "segment" or _display_unit_count(token.text) <= 20:
+        if token.fallback != "segment" or _display_unit_count(token.text) <= _MAX_EXPAND_UNITS:
             expanded.append(token)
             continue
         units = _text_units(token.text)
@@ -1848,12 +1883,12 @@ def _expand_fallback_tokens(tokens: Sequence[TokenTimestamp]) -> list[TokenTimes
         group: list[str] = []
         for unit in units:
             group.append(unit)
-            if len(group) >= 18 and (unit in "。！？!?；;，,、" or len(group) >= 20):
+            if len(group) >= _GROUP_THRESHOLD and (unit in _SENTENCE_END_CHARS or len(group) >= _MAX_EXPAND_UNITS):
                 groups.append(group)
                 group = []
         if group:
             groups.append(group)
-        span = max(0.5, token.end - token.start)
+        span = max(MIN_CUE_DURATION, token.end - token.start)
         step = span / max(1, len(groups))
         for index, group_units in enumerate(groups):
             expanded.append(
@@ -1934,8 +1969,12 @@ def _srt_text(cues: Sequence[SubtitleCue], no_punctuation: bool = False) -> str:
 
 def _atomic_write(path: Path, content: str) -> None:
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(content, encoding="utf-8")
-    os.replace(temporary, path)
+    try:
+        temporary.write_text(content, encoding="utf-8")
+        os.replace(temporary, path)
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def write_outputs(
@@ -1946,6 +1985,13 @@ def write_outputs(
 ) -> tuple[Path, Path, Path]:
     output_dir = Path(output_dir).expanduser().resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        stat = shutil.disk_usage(output_dir)
+        min_bytes = MIN_DISK_SPACE_MB * 1024 * 1024
+        if stat.free < min_bytes:
+            raise RuntimeError(f"磁盤空間不足：{stat.free / (1024**2):.1f} MiB 可用")
+    except OSError as exc:
+        raise RuntimeError(f"無法檢查磁盤空間：{exc}") from exc
     stem = Path(input_path).stem
     srt_path = output_dir / f"{stem}.srt"
     txt_path = output_dir / f"{stem}.txt"

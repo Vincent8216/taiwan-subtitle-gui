@@ -1,7 +1,6 @@
 import unittest
 
 from transcribe import (
-    AudioChunk,
     TokenTimestamp,
     DEFAULT_ASR_CANDIDATES,
     TEA_ASR_MLX_MODEL,

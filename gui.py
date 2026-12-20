@@ -25,6 +25,13 @@ READY_COLOR = "#2CC985"
 WARN_COLOR = "#E5A83C"
 ERROR_COLOR = "#E5534B"
 MUTED_COLOR = "gray"
+# UI 常數
+WINDOW_WIDTH = 640
+WINDOW_HEIGHT = 820
+FONT_SIZE_TITLE = 20
+FONT_SIZE_SECTION = 13
+FONT_SIZE_BODY = 12
+FONT_SIZE_SMALL = 11
 
 # (import 名稱 或 執行檔名稱, 顯示標籤) － 用來畫出每個套件各自獨立的狀態列。
 DEP_ROWS_INFO = [
@@ -196,12 +203,15 @@ if _has_customtkinter():
             super().__init__()
 
             self.title("Taiwan Subtitle 轉錄工具 (MLX 加速版)")
-            self.geometry("640x820")
+            self.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
             self.resizable(False, False)
 
+            self._state_lock = threading.Lock()
             self.deps_ready = False
             self.models_ready = False
             self.busy = False
+            self.dep_detail_expanded = False
+            self.model_detail_expanded = False
 
             self.card = ctk.CTkFrame(self, corner_radius=15)
             self.card.pack(padx=20, pady=20, fill="both", expand=True)
@@ -209,7 +219,7 @@ if _has_customtkinter():
             self.title_label = ctk.CTkLabel(
                 self.card,
                 text="廣東話 / 台語 / 華語語音轉字幕",
-                font=ctk.CTkFont(size=20, weight="bold"),
+                font=ctk.CTkFont(size=FONT_SIZE_TITLE, weight="bold"),
             )
             self.title_label.pack(pady=(15, 5))
 
@@ -220,7 +230,7 @@ if _has_customtkinter():
             self.dep_title = ctk.CTkLabel(
                 self.dep_box,
                 text="系統套件（模擬全新電腦，逐一確認安裝狀態）",
-                font=ctk.CTkFont(size=13, weight="bold"),
+                font=ctk.CTkFont(size=FONT_SIZE_SECTION, weight="bold"),
             )
             self.dep_title.pack(anchor="w", padx=15, pady=(8, 2))
 
@@ -263,6 +273,27 @@ if _has_customtkinter():
             )
             self.dep_install_btn.pack(side="left")
 
+            self.dep_summary_label = ctk.CTkLabel(
+                self.dep_box,
+                text="✅ 系統套件：全部就緒（9/9）",
+                font=ctk.CTkFont(size=12),
+                text_color=READY_COLOR,
+                anchor="w",
+            )
+            # Initially hidden, will be shown when deps_ready=True
+
+            self.dep_detail_btn = ctk.CTkButton(
+                self.dep_box,
+                text="顯示詳情",
+                height=24,
+                width=70,
+                font=ctk.CTkFont(size=11),
+                fg_color="transparent",
+                border_width=1,
+                command=self._toggle_dep_detail,
+            )
+            # Initially hidden, will be shown when deps_ready=True
+
             # --- 2. 語言模型狀態與下載面板 ---
             self.model_box = ctk.CTkFrame(self.card, corner_radius=10)
             self.model_box.pack(pady=10, padx=20, fill="x")
@@ -290,9 +321,8 @@ if _has_customtkinter():
 
             self.cache_label = ctk.CTkLabel(
                 self.model_box,
-                text=f"存放目錄：{transcribe.get_model_dir()}",
-                font=ctk.CTkFont(size=11),
-                text_color=MUTED_COLOR,
+                text=f"📂 存放目錄：{transcribe.get_model_dir()}",
+                font=ctk.CTkFont(size=FONT_SIZE_SMALL, weight="bold"),
                 anchor="w",
                 wraplength=520,
             )
@@ -334,6 +364,27 @@ if _has_customtkinter():
                 command=self.start_download_models,
             )
             self.download_btn.pack(side="left")
+
+            self.model_summary_label = ctk.CTkLabel(
+                self.model_box,
+                text="✅ AI 模型：全部就緒（2/2）",
+                font=ctk.CTkFont(size=12),
+                text_color=READY_COLOR,
+                anchor="w",
+            )
+            # Initially hidden, will be shown when models_ready=True
+
+            self.model_detail_btn = ctk.CTkButton(
+                self.model_box,
+                text="顯示詳情",
+                height=24,
+                width=70,
+                font=ctk.CTkFont(size=11),
+                fg_color="transparent",
+                border_width=1,
+                command=self._toggle_model_detail,
+            )
+            # Initially hidden, will be shown when models_ready=True
 
             # --- 3. 檔案選擇與轉錄按鈕 ---
             self.select_btn = ctk.CTkButton(
@@ -397,7 +448,7 @@ if _has_customtkinter():
             else:
                 if self.progressbar.cget("mode") == "indeterminate":
                     self.progressbar.stop()
-                    self.progressbar.configure(mode="determinate")
+                self.progressbar.configure(mode="determinate")
                 self.progressbar.set(max(0.0, min(1.0, fraction)))
             self.progress_label.configure(text=text)
 
@@ -407,11 +458,8 @@ if _has_customtkinter():
         def _set_busy(self, busy: bool):
             self.busy = busy
             state = "disabled" if busy else "normal"
-            self.dep_recheck_btn.configure(state=state)
-            self.dep_install_btn.configure(state=state)
-            self.change_dir_btn.configure(state=state)
-            self.recheck_btn.configure(state=state)
-            self.download_btn.configure(state=state)
+            for btn in [self.dep_recheck_btn, self.dep_install_btn, self.change_dir_btn, self.recheck_btn, self.download_btn]:
+                btn.configure(state=state)
             self._refresh_transcribe_button()
 
         def _refresh_transcribe_button(self):
@@ -446,6 +494,7 @@ if _has_customtkinter():
 
             self.deps_ready = all(status.installed for status in statuses)
             self.ui(self._refresh_transcribe_button)
+            self.ui(self._update_dep_visibility)
 
             if not verbose:
                 return
@@ -554,6 +603,7 @@ if _has_customtkinter():
 
             self.models_ready = all(status.ready for status in statuses)
             self.ui(self._refresh_transcribe_button)
+            self.ui(self._update_model_visibility)
 
             if not verbose:
                 return
@@ -596,6 +646,66 @@ if _has_customtkinter():
                 self.set_progress(fraction, f"{message}　{fraction * 100:.1f}%")
             if fraction is None or not message.startswith("下載中"):
                 self.log(message)
+
+        # ---------- 可見性控制 ----------
+
+        def _update_dep_visibility(self):
+            """根據依賴狀態顯示／隱藏摘要或詳情列表。"""
+            if self.deps_ready:
+                for row in self.dep_rows.values():
+                    row.pack_forget()
+                self.dep_summary_label.pack(anchor="w", padx=15, pady=1, fill="x")
+                self.dep_detail_btn.pack(anchor="e", padx=15, pady=(6, 2))
+                self.dep_detail_expanded = False
+            else:
+                self.dep_summary_label.pack_forget()
+                self.dep_detail_btn.pack_forget()
+                for row in self.dep_rows.values():
+                    row.pack(anchor="w", padx=15, pady=1, fill="x")
+                self.dep_detail_expanded = False
+
+        def _toggle_dep_detail(self):
+            """切換依賴詳情的展開／收起狀態。"""
+            self.dep_detail_expanded = not self.dep_detail_expanded
+            if self.dep_detail_expanded:
+                for row in self.dep_rows.values():
+                    row.pack(anchor="w", padx=15, pady=1, fill="x", before=self.dep_detail_btn)
+                self.dep_detail_btn.configure(text="隱藏詳情")
+                self.dep_summary_label.pack_forget()
+            else:
+                for row in self.dep_rows.values():
+                    row.pack_forget()
+                self.dep_summary_label.pack(anchor="w", padx=15, pady=1, fill="x", before=self.dep_detail_btn)
+                self.dep_detail_btn.configure(text="顯示詳情")
+
+        def _update_model_visibility(self):
+            """根據模型狀態顯示／隱藏摘要或詳情列表。"""
+            if self.models_ready:
+                for row in self.model_rows.values():
+                    row.pack_forget()
+                self.model_summary_label.pack(anchor="w", padx=15, pady=1, fill="x")
+                self.model_detail_btn.pack(anchor="e", padx=15, pady=(2, 2))
+                self.model_detail_expanded = False
+            else:
+                self.model_summary_label.pack_forget()
+                self.model_detail_btn.pack_forget()
+                for row in self.model_rows.values():
+                    row.pack(anchor="w", padx=15, pady=1, fill="x")
+                self.model_detail_expanded = False
+
+        def _toggle_model_detail(self):
+            """切換模型詳情的展開／收起狀態。"""
+            self.model_detail_expanded = not self.model_detail_expanded
+            if self.model_detail_expanded:
+                for row in self.model_rows.values():
+                    row.pack(anchor="w", padx=15, pady=1, fill="x", before=self.model_detail_btn)
+                self.model_detail_btn.configure(text="隱藏詳情")
+                self.model_summary_label.pack_forget()
+            else:
+                for row in self.model_rows.values():
+                    row.pack_forget()
+                self.model_summary_label.pack(anchor="w", padx=15, pady=1, fill="x", before=self.model_detail_btn)
+                self.model_detail_btn.configure(text="顯示詳情")
 
         # ---------- 轉錄 ----------
 
