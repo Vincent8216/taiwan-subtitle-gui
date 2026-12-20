@@ -278,7 +278,6 @@ if _has_customtkinter():
             self.geometry(f"{WINDOW_WIDTH}x{WINDOW_HEIGHT}")
             self.resizable(False, False)
 
-            self._state_lock = threading.Lock()
             self.deps_ready = False
             self.models_ready = False
             self.busy = False

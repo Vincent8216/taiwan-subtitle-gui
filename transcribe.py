@@ -212,10 +212,9 @@ def load_config() -> dict[str, Any]:
         return {}
     try:
         return json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"設定檔格式錯誤（JSON 無效）：{CONFIG_PATH}") from exc
-    except OSError as exc:
-        raise RuntimeError(f"無法讀取設定檔：{CONFIG_PATH}") from exc
+    except (json.JSONDecodeError, OSError):
+        # Graceful fallback: corrupted config returns default, doesn't crash on startup
+        return {}
 
 
 def save_config(data: dict[str, Any]) -> None:
@@ -236,7 +235,7 @@ def get_model_dir() -> Path:
         path = Path(env_value).expanduser().resolve()
         if path.is_dir() or not path.exists():
             return path
-        raise ValueError(f"HF_HOME 不是目錄：{path}")
+        raise ValueError(f"HF_HOME 指向的不是目錄，而是檔案或其他類型：{path}")
     configured = load_config().get("model_dir")
     if configured:
         path = Path(configured).expanduser().resolve()
@@ -2052,6 +2051,19 @@ def run_transcription(
     started = time.perf_counter()
     media = probe_media(input_path)
     output_dir = Path(output_dir).expanduser().resolve() if output_dir else media.path.parent
+
+    # Check disk space early, before consuming resources
+    try:
+        stat = shutil.disk_usage(output_dir)
+        min_bytes = MIN_DISK_SPACE_MB * 1024 * 1024
+        if stat.free < min_bytes:
+            raise RuntimeError(
+                f"磁碟空間不足：{stat.free / (1024**2):.1f} MiB 可用，"
+                f"需要至少 {MIN_DISK_SPACE_MB} MiB"
+            )
+    except OSError as exc:
+        raise RuntimeError(f"無法檢查磁碟空間：{exc}") from exc
+
     warnings: list[str] = []
     context = build_context(hotwords)
     temp_root = APP_DATA_DIR / "tmp"
