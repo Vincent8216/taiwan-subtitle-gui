@@ -194,13 +194,13 @@ class TranscriptBundle:
 
 def _require_numpy() -> Any:
     if np is None:
-        raise RuntimeError("缺少 numpy，請在 taiwan-subtitle/.venv 重新安裝 requirements.txt")
+        raise RuntimeError("缺少 numpy，請在 taiwan-subtitle/.venv 重新安裝 requirements.lock")
     return np
 
 
 def _require_soundfile() -> Any:
     if sf is None:
-        raise RuntimeError("缺少 soundfile，請在 taiwan-subtitle/.venv 重新安裝 requirements.txt")
+        raise RuntimeError("缺少 soundfile，請在 taiwan-subtitle/.venv 重新安裝 requirements.lock")
     return sf
 
 
@@ -486,7 +486,7 @@ def _snapshot_download_callable() -> Any:
         from huggingface_hub import snapshot_download
     except ImportError as exc:
         raise RuntimeError(
-            "缺少 huggingface-hub 套件，請先執行：pip install -r requirements.txt"
+            "缺少 huggingface-hub 套件，請先執行：pip install -r requirements.lock"
         ) from exc
     return snapshot_download
 
@@ -620,7 +620,7 @@ class DependencyStatus:
     install_hint: str | None = None
 
 
-# (import 名稱, requirements.txt 內對應套件名, 顯示用標籤)
+# (import 名稱, requirements.lock 內對應套件名, 顯示用標籤)
 REQUIRED_PYTHON_PACKAGES: tuple[tuple[str, str, str], ...] = (
     ("customtkinter", "customtkinter", "GUI 介面套件 (customtkinter)"),
     ("mlx", "mlx", "Apple MLX 運算框架"),
@@ -639,10 +639,10 @@ REQUIRED_BINARIES: tuple[tuple[str, str, str], ...] = (
 
 
 def _requirement_line_for(pip_name: str) -> str:
-    """Return the exact pinned line from requirements.txt, else the bare name."""
+    """Return the exact pinned line from requirements.lock, else the bare name."""
 
     base = pip_name.split("[")[0].lower()
-    req_file = PROJECT_DIR / "requirements.txt"
+    req_file = PROJECT_DIR / "requirements.lock"
     try:
         lines = req_file.read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -762,7 +762,7 @@ def _install_python_packages_frozen(targets: list[str], report: Any) -> None:
     except ImportError as exc:
         raise RuntimeError(
             "這個 App build 沒有內建 pip，無法自動安裝套件。請回報這個問題，"
-            "或改用原始碼＋requirements.txt 執行。"
+            "或改用原始碼＋requirements.lock 執行。"
         ) from exc
 
     PYLIBS_DIR.mkdir(parents=True, exist_ok=True)
@@ -1098,7 +1098,7 @@ def _opencc_converter() -> Any:
         from opencc import OpenCC
     except ImportError as exc:  # pragma: no cover - dependency smoke covers this
         raise RuntimeError(
-            "缺少 opencc-python-reimplemented，請在 taiwan-subtitle/.venv 重新安裝 requirements.txt"
+            "缺少 opencc-python-reimplemented，請在 taiwan-subtitle/.venv 重新安裝 requirements.lock"
         ) from exc
     return OpenCC("s2twp")
 

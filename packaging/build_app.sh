@@ -4,9 +4,9 @@
 # 用法：
 #   ./packaging/build_app.sh
 #
-# 需要先在 .venv 裝好 requirements.txt + pyinstaller：
+# 需要先在 .venv 裝好 requirements.lock + pyinstaller：
 #   source .venv/bin/activate
-#   pip install -r requirements.txt pyinstaller
+#   pip install -r requirements.lock pyinstaller
 
 set -euo pipefail
 

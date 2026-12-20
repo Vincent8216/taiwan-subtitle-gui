@@ -24,7 +24,7 @@ BUNDLE_ID = "com.vincent8216.taiwansubtitle"
 
 project_root = os.path.abspath(os.path.join(SPECPATH, ".."))
 
-datas = [(os.path.join(project_root, "requirements.txt"), ".")]
+datas = [(os.path.join(project_root, "requirements.lock"), ".")]
 binaries = []
 hiddenimports = []
 for package in ("pip",):
