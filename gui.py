@@ -53,61 +53,133 @@ def _has_customtkinter() -> bool:
 class DependencyBootstrap(tk.Tk):
     """全新電腦的第一個畫面：只用得到 tkinter，負責把套件裝齊再重啟主程式。"""
 
-    BG = "#1e1e1e"
+    BG = "#0d1117"
     FG = "#e6e6e6"
+    ACCENT = "#1f6feb"
 
     def __init__(self):
         super().__init__()
         self.title("Taiwan Subtitle 轉錄工具 － 安裝必要套件")
-        self.geometry("620x560")
+        self.geometry("680x520")
         self.resizable(False, False)
         self.configure(bg=self.BG)
 
+        # Header frame
+        header = tk.Frame(self, bg=self.ACCENT, height=60)
+        header.pack(fill="x", side="top")
+        header.pack_propagate(False)
+
         tk.Label(
-            self,
-            text="偵測到本機尚未安裝 GUI 所需套件，請先在下方安裝：",
+            header,
+            text="🛠️ 初始設定",
+            bg=self.ACCENT,
+            fg="white",
+            font=("Helvetica", 16, "bold"),
+        ).pack(side="left", padx=20, pady=15)
+
+        # Main content frame
+        content = tk.Frame(self, bg=self.BG)
+        content.pack(fill="both", expand=True, padx=20, pady=15)
+
+        tk.Label(
+            content,
+            text="首次執行需要安裝必要的 Python 套件",
             bg=self.BG,
             fg=self.FG,
-            font=("Helvetica", 13, "bold"),
-            anchor="w",
-        ).pack(pady=(16, 8), padx=16, anchor="w")
+            font=("Helvetica", 12, "bold"),
+        ).pack(anchor="w", pady=(0, 10))
 
-        self.rows_frame = tk.Frame(self, bg=self.BG)
-        self.rows_frame.pack(fill="x", padx=16)
+        # Dependencies frame with better styling
+        deps_label = tk.Label(
+            content,
+            text="必要套件：",
+            bg=self.BG,
+            fg=self.FG,
+            font=("Helvetica", 10, "bold"),
+        )
+        deps_label.pack(anchor="w", pady=(0, 6))
+
+        self.rows_frame = tk.Frame(content, bg="#1c2128", relief="flat")
+        self.rows_frame.pack(fill="x", pady=(0, 15))
         self.row_labels: dict[str, tk.Label] = {}
         for key, label in DEP_ROWS_INFO:
             row = tk.Label(
                 self.rows_frame,
-                text=f"• {label}：檢查中...",
-                bg=self.BG,
+                text=f"  • {label}：檢查中...",
+                bg="#1c2128",
                 fg=MUTED_COLOR,
                 anchor="w",
                 justify="left",
-                wraplength=580,
+                wraplength=620,
+                font=("Helvetica", 10),
             )
-            row.pack(fill="x", pady=1)
+            row.pack(fill="x", pady=4, padx=12)
             self.row_labels[key] = row
 
-        btn_frame = tk.Frame(self, bg=self.BG)
-        btn_frame.pack(pady=10)
-        self.recheck_btn = tk.Button(btn_frame, text="重新檢查", command=self.start_check)
-        self.recheck_btn.pack(side="left", padx=4)
+        # Action buttons frame
+        btn_frame = tk.Frame(content, bg=self.BG)
+        btn_frame.pack(fill="x", pady=(10, 0))
+
         self.install_btn = tk.Button(
-            btn_frame, text="安裝缺少的套件", command=self.start_install
+            btn_frame,
+            text="▶ 開始安裝",
+            command=self.start_install,
+            bg=self.ACCENT,
+            fg="white",
+            font=("Helvetica", 11, "bold"),
+            relief="flat",
+            padx=20,
+            pady=8,
         )
-        self.install_btn.pack(side="left", padx=4)
+        self.install_btn.pack(side="left", padx=(0, 8))
+
+        self.recheck_btn = tk.Button(
+            btn_frame,
+            text="⟲ 重新檢查",
+            command=self.start_check,
+            bg="#30363d",
+            fg=self.FG,
+            font=("Helvetica", 10),
+            relief="flat",
+            padx=16,
+            pady=8,
+        )
+        self.recheck_btn.pack(side="left", padx=4)
+
         self.restart_btn = tk.Button(
             btn_frame,
-            text="安裝完成，重新啟動",
+            text="✓ 完成並進入",
             command=self.restart_app,
+            bg="#238636",
+            fg="white",
+            font=("Helvetica", 11, "bold"),
+            relief="flat",
+            padx=20,
+            pady=8,
             state="disabled",
         )
         self.restart_btn.pack(side="left", padx=4)
 
-        self.log_text = tk.Text(
-            self, height=16, bg="#111111", fg="#dddddd", font=("Menlo", 11)
+        # Compact log area (much smaller than before)
+        log_label = tk.Label(
+            content,
+            text="安裝進度：",
+            bg=self.BG,
+            fg=self.FG,
+            font=("Helvetica", 9, "bold"),
         )
-        self.log_text.pack(fill="both", expand=True, padx=16, pady=(6, 16))
+        log_label.pack(anchor="w", pady=(12, 4))
+
+        self.log_text = tk.Text(
+            content,
+            height=6,
+            bg="#0d1117",
+            fg="#8b949e",
+            font=("Menlo", 9),
+            relief="flat",
+            borderwidth=1,
+        )
+        self.log_text.pack(fill="both", expand=True)
         self.log_text.configure(state="disabled")
 
         self.busy = False
