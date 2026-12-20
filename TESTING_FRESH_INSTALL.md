@@ -24,7 +24,7 @@ for d in ['customtkinter', 'mlx', 'numpy', 'soundfile', 'opencc']:
 ### 步驟 2：執行 GUI
 
 ```bash
-cd ~/claude_project/taiwan-subtitle-gui
+cd /path/to/taiwan-subtitle-gui
 python gui.py
 ```
 
@@ -35,9 +35,9 @@ python gui.py
 **第一次執行時：**
 1. 偵測到缺少 customtkinter
 2. DependencyBootstrap 窗口彈出（純 tkinter 安裝界面）
-3. 顯示 7 個缺失的套件清單
+3. 顯示 9 個缺失的套件清單（7 個 Python 套件 + 2 個二進制工具）
 4. 點「▶ 開始安裝」按鈕
-5. 自動執行 `pip install -r requirements.lock`
+5. 自動執行 `pip install -r requirements.lock` 和 Homebrew 安裝
 6. 安裝完成後按「✓ 完成並進入」
 7. GUI 重啟進入正式 ModernTranscribeApp
 
@@ -58,7 +58,9 @@ python gui.py
 │ ├─ ❌ numpy                        │
 │ ├─ ❌ soundfile                    │
 │ ├─ ❌ opencc                       │
-│ └─ ❌ huggingface-hub              │
+│ ├─ ❌ huggingface-hub              │
+│ ├─ ❌ ffmpeg (Homebrew)            │
+│ └─ ❌ ffprobe (Homebrew)           │
 │                                     │
 │ [▶ 開始安裝] [⟲ 重新檢查] [✓ ...]│
 │                                     │
@@ -73,12 +75,12 @@ python gui.py
 ## 驗證清單
 
 - [ ] DependencyBootstrap 窗口彈出
-- [ ] 7 個缺失套件列表正確顯示
+- [ ] 9 個缺失套件列表正確顯示（7 個 Python + 2 個 Homebrew）
 - [ ] 點「開始安裝」能執行安裝
 - [ ] 安裝進度在日誌區顯示
 - [ ] 安裝完成後能自動重啟
 - [ ] 重啟後進入正式 ModernTranscribeApp
-- [ ] 正式 GUI 顯示「✅ 系統套件：全部就緒」
+- [ ] 正式 GUI 顯示「✅ 系統套件：全部就緒（9/9）」
 
 ---
 
